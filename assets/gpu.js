@@ -24,7 +24,14 @@
     return j;
   }
   const orderOf = (o) => ({ id: o.id, url: o.url, number: o.number, kit: o.kit, team: o.team, scope: o.scope || "game", marker: o.marker });
-  const run = (o, full) => api("POST", null, { action: "run", manual: true, order: { ...orderOf(o), ...(full ? { force_full: true } : {}) } });   // manual: нажата кнопка в админке; full — «Посчитать заново» (A7)
+  /* A7 этап 2: другие игроки той же заявки, которые ещё не считались, — едут в том же расчёте (общая часть игры один раз) */
+  const groupOf = (o) => {
+    const S = window.STORE, raw = (S && S.get(o.id)) || o;
+    return (raw.groupIds || []).filter((id) => String(id) !== String(o.id)).map((id) => S.get(id))
+      .filter((x) => x && x.url === raw.url && !S.over(x.id).gpu && !["sent", "refused"].includes(S.over(x.id).status || x.status));
+  };
+  const run = (o, full) => api("POST", null, { action: "run", manual: true, order: { ...orderOf(o), ...(full ? { force_full: true } : {}) },
+    ...(groupOf(o).length ? { group: groupOf(o).map(orderOf) } : {}) });   // manual: нажата кнопка в админке; full — «Посчитать заново» (A7)
   const dayOf = (t) => new Date(t * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
   /* выбор из нескольких кнопок вместо confirm() (у него только «ОК» и «Отмена»): → значение нажатой кнопки или null */
   function choose(title, text, buttons) {
@@ -45,10 +52,12 @@
   /* оценка перед запуском: периоды, минуты, рубли, запись в VK. Ничего не запускает. Держим 5 минут на заказ */
   const EST = new Map();
   const estimate = async (o) => {
-    const hit = EST.get(String(o.id));
+    const g = groupOf(o), ck = [o.id, ...g.map((x) => x.id)].join(",");
+    const hit = EST.get(ck);
     if (hit && Date.now() - hit.at < 300000) return hit.data;
-    const data = await api("POST", null, { action: "estimate", order: orderOf(o) });
-    EST.set(String(o.id), { at: Date.now(), data });
+    const data = await api("POST", null, { action: "estimate", order: orderOf(o), ...(g.length ? { group: g.map(orderOf) } : {}) });
+    data.group = g.map((x) => x.number);
+    EST.set(ck, { at: Date.now(), data });
     return data;
   };
   const perText = (ps) => { const main = (ps || []).filter((p) => p !== 4); return main.join(", ") + ((ps || []).includes(4) ? `${main.length ? " и " : ""}овертайм, если был` : ""); };
@@ -253,6 +262,7 @@
   /* ошибки функции — человеческими словами */
   const WHY = {
     youtube: "YouTube облако Яндекса не скачивает. Такой матч считается только на Маке.",
+    group_other_game: "Игроки заявки из разных игр: запусти каждый заказ отдельно.",
     not_vk: "Нужна ссылка на видео VK (vkvideo.ru или vk.com/video…) или Rutube (rutube.ru/video/…).",
     only_exams: "Это экзаменационный период — его не считаем.",
     busy: "Видеокарта уже занята другим расчётом. Дождись конца или останови его.",
@@ -328,6 +338,7 @@
         ${busy ? "" : `<dl class="gpu-est">${est ? `<dt>Периоды</dt><dd>${esc(perText(est.periods))}</dd>
           ${est.reuse?.periods?.length ? `<dt>Готовый матч</dt><dd class="ok">Эта игра уже посчитана для заказа #${esc(est.reuse.from_site_id)}${est.reuse.at ? ` (${esc(dayOf(est.reuse.at))})` : ""}<small>Возьмём готовое для ${est.reuse.periods.length === 1 ? `периода ${est.reuse.periods[0]}` : `периодов ${est.reuse.periods.join(", ")}`}${Object.keys(est.reuse.why || {}).length ? `; ${esc(Object.entries(est.reuse.why).map(([p, w]) => `${p === "4" ? "овертайм" : `период ${p}`} — ${w}`).join("; "))}` : ""}</small></dd>`
             : Object.keys(est.reuse?.why || {}).length ? `<dt>Готовый матч</dt><dd>Эта игра уже считалась, но готовое не берём<small>${esc(Object.values(est.reuse.why)[0])}</small></dd>` : ""}
+          ${est.group?.length ? `<dt>Игроки</dt><dd class="ok">№${esc(o.number)} и ${est.group.map((n) => "№" + esc(n)).join(", ")} — одним расчётом<small>общая часть игры один раз, каждый получит свою страницу</small></dd>` : ""}
           <dt>Оценка</dt><dd${est.reuse?.periods?.length ? ' class="ok"' : ""}>≈ ${est.minutes} мин, ≈ ${est.rub} ₽ ${est.reuse?.periods?.length ? `<small><s>вместо ≈ ${est.reuse.minutes_full} мин и ≈ ${est.reuse.rub_full} ₽</s></small>` : ""}<small>потолок ${est.max_rub} ₽ (срок машины ${est.max_hours} ч)</small></dd>
           <dt>Запись</dt><dd class="${est.vk.ready ? "ok" : "warn"}">${esc(est.vk.note)}</dd>
           ${est.busy ? `<dt>Видеокарта</dt><dd class="warn">занята (${esc(est.busy)}): расчёт встанет в очередь</dd>` : ""}
@@ -351,12 +362,14 @@
             full = v === "full";
           } else {                                  // своё окно, а не confirm(): встроенные браузеры (Telegram, VK) системные окна молча глушат
             const v = await choose(`Запустить за ≈ ${est.rub} ₽?`, [`Периоды: ${perText(est.periods)}.`,
+              ...(est.group?.length ? [`Игроки: №${o.number} и ${est.group.map((n) => "№" + n).join(", ")} — одним расчётом, общая часть игры считается один раз.`] : []),
               `Около ${est.minutes} мин машины, не больше ${est.max_rub} ₽.${warn.replace(/\n/g, " ")}`], [["Отмена", ""], ["Запустить", "go", "go"]]);
             if (!v) { btn.disabled = false; return; }
           }
           const r = await run(o, full);
           draw({ state: r.state || "starting", note: r.note || `оценка ≈ ${est.rub} ₽, не больше ${r.max_rub} ₽`, ...r });
           setTimeout(poll, 5000);
+          (r.group || []).forEach((gid) => mark(gid, r.job));        // игроки заявки уехали в этот же расчёт
           if (mark(o.id, r.job)) onLaunch?.();
         } catch (x) { draw(s, why(x)); }
       });
