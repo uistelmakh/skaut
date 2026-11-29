@@ -9,7 +9,8 @@
 (() => {
   const API_ = () => window.GPU_API || "";
   const KEY = "scout.gpu.key";
-  const key = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
+  /* ключ видеокарты на этом устройстве, а если его нет — код входа в админку: пускатель принимает и его (29.11.2026) */
+  const key = () => { try { return localStorage.getItem(KEY) || sessionStorage.getItem("scout.admin.key") || ""; } catch { return ""; } };
   const setKey = (k) => { try { k ? localStorage.setItem(KEY, k.trim()) : localStorage.removeItem(KEY); } catch { /* без хранилища */ } };
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
