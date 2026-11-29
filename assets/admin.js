@@ -9,6 +9,9 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+  /* заявка на нескольких игроков: другой заказ этой заявки уже считает игру (запущен, результата ещё нет) → его номер.
+     Тогда этот заказ запускают после: пускатель возьмёт готовый расчёт игры (A7), ≈50 мин вместо 3 ч */
+  const sibRun = (id) => { const g = (S.get(id) || {}).groupIds || []; return g.find((x) => String(x) !== String(id) && S.over(x).gpu && !(S.over(x).draft || S.over(x).result)) || null; };
   const kitBy = (key) => KITS.find((k) => k.key === key) || KITS[0];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const LOAD = Date.now();
@@ -188,7 +191,10 @@
       </a>`;
     }).join("") : `<div class="a-empty"><b>${ctx.tab === "help" ? "Помощь никому не нужна" : "Здесь пусто"}</b><span>${ctx.tab === "help" ? "ИИ справляется сам. Можно отдохнуть." : "Попробуй другую вкладку или очисти поиск."}</span></div>`;
     return chrome(`<div class="adm-main">
-      ${counts.wait ? `<div class="a-alert" role="status">Ждут запуска расчёта: ${all.filter((o) => o.status === "wait").map((o) => `<a href="#/admin/order/${o.id}">#${o.id}</a>`).join(", ")}. Открой заявку и нажми «Запустить расчёт»</div>` : ""}
+      ${(() => { const w = all.filter((o) => o.status === "wait"), go = w.filter((o) => !sibRun(o.id)), q = w.filter((o) => sibRun(o.id));
+        const ln = (o) => `<a href="#/admin/order/${o.id}">#${o.id}</a>`;
+        return (go.length ? `<div class="a-alert" role="status">Ждут запуска расчёта: ${go.map(ln).join(", ")}. Открой заявку и нажми «Запустить расчёт»</div>` : "")
+          + (q.length ? `<div class="a-alert a-alert--calm" role="status">${q.map((o) => `${ln(o)} запустишь, когда досчитается #${sibRun(o.id)}: возьмёт готовый расчёт игры`).join("; ")}. Сейчас ничего делать не нужно.</div>` : ""); })()}
       ${freshHelp.size ? `<div class="a-alert" role="status">Новый заказ ждёт помощи: ${[...freshHelp].map((id) => `<a href="#/admin/order/${id}">#${id}</a>`).join(", ")}</div>` : ""}
       <section class="a-stats">
         ${((n) => stat(n, `${n % 10 === 1 && n % 100 !== 11 ? "заказ" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "заказа" : "заказов"} сегодня`))(all.filter((o) => o.created >= +today).length)}
@@ -248,7 +254,7 @@
           <dt>Заказ</dt><dd>${ago(o.created)}, срок ${dueCell(o)}</dd>
         </dl></section>
       ${S.get(o.id) && window.GPU?.ready() ? `<section class="ac-box ac-gpu" id="ac-gpu"></section>` : ""}
-      ${o.reason ? `<section class="ac-reason ${o.status}"><span class="ac-why">${o.status === "refused" ? "Отказ" : "Почему позвали меня"}</span><h2>${esc(o.reason)}</h2>${o.todo && o.status === "help" ? `<p class="ac-todo"><b>Что делать.</b> ${esc(o.todo)}</p>` : ""}${reasons ? `<ul>${reasons}</ul>` : ""}</section>` : o.status === "wait" ? `<section class="ac-reason wait"><span class="ac-why">Ждёт запуска</span><h2>Расчёт не запускался</h2><p class="ac-todo">Проверь заявку и нажми «Запустить расчёт». До этого машина не создаётся и деньги не тратятся.</p>${window.GPU?.ready() ? `<button class="abtn" id="ac-gpu-go" type="button">Запустить расчёт</button>` : ""}</section>` : `<section class="ac-reason ok"><span class="ac-why">ИИ уверен</span><h2>${o.status === "ai" ? `ИИ ещё работает: ${esc(o.aiStep || "")}${o.aiPct === null ? "" : `, ${o.aiPct || 0}%`}` : "Все смены найдены уверенно, помощь не нужна"}</h2></section>`}
+      ${o.reason ? `<section class="ac-reason ${o.status}"><span class="ac-why">${o.status === "refused" ? "Отказ" : "Почему позвали меня"}</span><h2>${esc(o.reason)}</h2>${o.todo && o.status === "help" ? `<p class="ac-todo"><b>Что делать.</b> ${esc(o.todo)}</p>` : ""}${reasons ? `<ul>${reasons}</ul>` : ""}</section>` : o.status === "wait" && sibRun(o.id) ? `<section class="ac-reason wait"><span class="ac-why">Ждёт своей очереди</span><h2>Эту игру сейчас считает заказ #${sibRun(o.id)}</h2><p class="ac-todo">Сейчас не запускай. Когда #${sibRun(o.id)} досчитается, нажми здесь «Запустить расчёт»: возьмём готовый расчёт игры, около 50 минут и 25 ₽ вместо 3 часов.</p></section>` : o.status === "wait" ? `<section class="ac-reason wait"><span class="ac-why">Ждёт запуска</span><h2>Расчёт не запускался</h2><p class="ac-todo">Проверь заявку и нажми «Запустить расчёт». До этого машина не создаётся и деньги не тратятся.</p>${window.GPU?.ready() ? `<button class="abtn" id="ac-gpu-go" type="button">Запустить расчёт</button>` : ""}</section>` : `<section class="ac-reason ok"><span class="ac-why">ИИ уверен</span><h2>${o.status === "ai" ? `ИИ ещё работает: ${esc(o.aiStep || "")}${o.aiPct === null ? "" : `, ${o.aiPct || 0}%`}` : "Все смены найдены уверенно, помощь не нужна"}</h2></section>`}
     </aside>`;
     const dr = !media && S.cloud ? (S.over(o.id).draft || S.over(o.id).result) : null;      // выложенный результат расчёта (tools/gpu.py publish)
     const drSent = dr && S.over(o.id).status === "sent" && S.over(o.id).result?.url === dr.url;
