@@ -348,7 +348,11 @@
               [["Отмена", ""], ["Посчитать заново", "full"], ["Запустить", "go", "go"]]);
             if (!v) { btn.disabled = false; return; }
             full = v === "full";
-          } else if (!confirm(`Запустить за ≈ ${est.rub} ₽?\n\nПериоды: ${perText(est.periods)}.\nОколо ${est.minutes} мин машины, не больше ${est.max_rub} ₽.${warn}`)) { btn.disabled = false; return; }
+          } else {                                  // своё окно, а не confirm(): встроенные браузеры (Telegram, VK) системные окна молча глушат
+            const v = await choose(`Запустить за ≈ ${est.rub} ₽?`, [`Периоды: ${perText(est.periods)}.`,
+              `Около ${est.minutes} мин машины, не больше ${est.max_rub} ₽.${warn.replace(/\n/g, " ")}`], [["Отмена", ""], ["Запустить", "go", "go"]]);
+            if (!v) { btn.disabled = false; return; }
+          }
           const r = await run(o, full);
           draw({ state: r.state || "starting", note: r.note || `оценка ≈ ${est.rub} ₽, не больше ${r.max_rub} ₽`, ...r });
           setTimeout(poll, 5000);
@@ -356,17 +360,18 @@
         } catch (x) { draw(s, why(x)); }
       });
       el.querySelector("#gpu-stop")?.addEventListener("click", async () => {
-        if (!confirm(s?.state === "waiting" ? "Отменить ожидание? Расчёт не запустится." : "Остановить расчёт? Готовые периоды останутся в хранилище.")) return;
+        const w = s?.state === "waiting";
+        if (!await choose(w ? "Отменить ожидание?" : "Остановить расчёт?", [w ? "Расчёт не запустится." : "Готовые периоды останутся в хранилище."], [["Назад", ""], [w ? "Отменить ожидание" : "Остановить", "go", "go"]])) return;
         try { await stop(o.id); poll(); } catch (x) { draw(s, why(x)); }
       });
       el.querySelector("#gpu-live")?.addEventListener("click", () => { closeLive = openLive(o, lv); });
-      el.querySelector("#gpu-send")?.addEventListener("click", () => {
+      el.querySelector("#gpu-send")?.addEventListener("click", async () => {
         const P = s.published;
-        if (!confirm(`Отправить клиенту результат заказа #${o.id}?\n\n${P.shifts} смен, ${mmss(P.toi)} на льду. Клиент увидит его на странице заказа и в кабинете.`)) return;
+        if (!await choose(`Отправить клиенту результат заказа #${o.id}?`, [`${P.shifts} смен, ${mmss(P.toi)} на льду. Клиент увидит его на странице заказа.`], [["Отмена", ""], ["Отправить", "go", "go"]])) return;
         window.STORE.patch(o.id, { status: "sent", result: resultFor(o.id) });
         draw(s); onLaunch?.();
       });
-      el.querySelector("#gpu-forget").addEventListener("click", () => { if (confirm("Убрать ключ видеокарты с этого устройства?")) { setKey(""); draw(); } });
+      el.querySelector("#gpu-forget").addEventListener("click", async () => { if (await choose("Убрать ключ видеокарты?", ["Ключ удалится с этого устройства, потом его придётся ввести заново."], [["Отмена", ""], ["Убрать", "go", "go"]])) { setKey(""); draw(); } });
     };
     const poll = async () => {
       clearTimeout(t);
@@ -387,5 +392,5 @@
     return () => { alive = false; clearTimeout(t); closeLive?.(); };
   }
 
-  window.GPU = { key, setKey, run, rebuild, why, estimate, status, stop, ping, live, openLive, liveHtml, syslog, openJournal, journalHtml, resultFor, autoRun, mountCard, ready: () => !!API_() };
+  window.GPU = { choose, key, setKey, run, rebuild, why, estimate, status, stop, ping, live, openLive, liveHtml, syslog, openJournal, journalHtml, resultFor, autoRun, mountCard, ready: () => !!API_() };
 })();

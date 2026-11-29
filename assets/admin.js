@@ -248,7 +248,7 @@
           <dt>Заказ</dt><dd>${ago(o.created)}, срок ${dueCell(o)}</dd>
         </dl></section>
       ${S.get(o.id) && window.GPU?.ready() ? `<section class="ac-box ac-gpu" id="ac-gpu"></section>` : ""}
-      ${o.reason ? `<section class="ac-reason ${o.status}"><span class="ac-why">${o.status === "refused" ? "Отказ" : "Почему позвали меня"}</span><h2>${esc(o.reason)}</h2>${o.todo && o.status === "help" ? `<p class="ac-todo"><b>Что делать.</b> ${esc(o.todo)}</p>` : ""}${reasons ? `<ul>${reasons}</ul>` : ""}</section>` : o.status === "wait" ? `<section class="ac-reason wait"><span class="ac-why">Ждёт запуска</span><h2>Расчёт не запускался</h2><p class="ac-todo">Проверь заявку и нажми «Запустить расчёт» в блоке «Видеокарта». До этого машина не создаётся и деньги не тратятся.</p></section>` : `<section class="ac-reason ok"><span class="ac-why">ИИ уверен</span><h2>${o.status === "ai" ? `ИИ ещё работает: ${esc(o.aiStep || "")}${o.aiPct === null ? "" : `, ${o.aiPct || 0}%`}` : "Все смены найдены уверенно, помощь не нужна"}</h2></section>`}
+      ${o.reason ? `<section class="ac-reason ${o.status}"><span class="ac-why">${o.status === "refused" ? "Отказ" : "Почему позвали меня"}</span><h2>${esc(o.reason)}</h2>${o.todo && o.status === "help" ? `<p class="ac-todo"><b>Что делать.</b> ${esc(o.todo)}</p>` : ""}${reasons ? `<ul>${reasons}</ul>` : ""}</section>` : o.status === "wait" ? `<section class="ac-reason wait"><span class="ac-why">Ждёт запуска</span><h2>Расчёт не запускался</h2><p class="ac-todo">Проверь заявку и нажми «Запустить расчёт». До этого машина не создаётся и деньги не тратятся.</p>${window.GPU?.ready() ? `<button class="abtn" id="ac-gpu-go" type="button">Запустить расчёт</button>` : ""}</section>` : `<section class="ac-reason ok"><span class="ac-why">ИИ уверен</span><h2>${o.status === "ai" ? `ИИ ещё работает: ${esc(o.aiStep || "")}${o.aiPct === null ? "" : `, ${o.aiPct || 0}%`}` : "Все смены найдены уверенно, помощь не нужна"}</h2></section>`}
     </aside>`;
     const dr = !media && S.cloud ? (S.over(o.id).draft || S.over(o.id).result) : null;      // выложенный результат расчёта (tools/gpu.py publish)
     const drSent = dr && S.over(o.id).status === "sent" && S.over(o.id).result?.url === dr.url;
@@ -469,7 +469,7 @@
       if (problems.length) { err.textContent = problems.slice(0, 4).join(". ") + "."; return; }
       if (!Object.keys(changed).length) { err.textContent = "Вы ничего не изменили."; return; }
       if (!window.GPU?.key()) { err.textContent = "Пересборку запускает видеокарта: введите ключ видеокарты на этом устройстве (кнопка с ключом в верхней панели)."; return; }
-      if (!confirm(`Пересобрать ${Object.keys(changed).map(pname).join(", ").toLowerCase()} по вашим правкам?\n\nМашина около 20 минут, около 10 ₽.`)) return;
+      if (!await window.GPU.choose(`Пересобрать ${Object.keys(changed).map(pname).join(", ").toLowerCase()} по вашим правкам?`, ["Машина около 20 минут, около 10 ₽."], [["Отмена", ""], ["Пересобрать", "go", "go"]])) return;
       btn.disabled = true; err.textContent = "Запускаю…";
       try {
         const r = await window.GPU.rebuild(o.id, changed);
@@ -482,10 +482,16 @@
   function bindCard(o) {
     drawTl(o); drawDecide(o);
     if ($("#ac-gpu")) cleanup.push(window.GPU.mountCard($("#ac-gpu"), S.get(o.id), () => render()));   // видеокарта (assets/gpu.js)
+    /* кнопка запуска вверху карточки: на телефоне блок «Видеокарта» на третьем экране, его не находили */
+    $("#ac-gpu-go")?.addEventListener("click", () => {
+      const b = $("#gpu-run"), box = $("#ac-gpu");
+      box?.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (b && !b.disabled) b.click(); else if (box && !$("#gpu-run")) toast("Сначала введи ключ видеокарты в блоке «Видеокарта»");
+    });
     bindShifts(o);
-    $("#ac-res-send")?.addEventListener("click", () => {                // отправка результата расчёта клиенту — с любого устройства
+    $("#ac-res-send")?.addEventListener("click", async () => {          // отправка результата расчёта клиенту — с любого устройства
       const D = S.over(o.id).draft; if (!D) return;
-      if (!confirm(`Отправить клиенту результат заказа #${o.id}?\n\n${D.shifts} смен, ${mmss(D.toi)} на льду. Клиент увидит его на странице заказа и в кабинете.`)) return;
+      if (!await window.GPU.choose(`Отправить клиенту результат заказа #${o.id}?`, [`${D.shifts} смен, ${mmss(D.toi)} на льду. Клиент увидит его на странице заказа.`], [["Отмена", ""], ["Отправить", "go", "go"]])) return;
       S.patch(o.id, { status: "sent", result: { url: D.url, toi: D.toi, shifts: D.shifts, periods: D.periods, until: D.until || ((D.at || Date.now() / 1000) + 60 * 86400) } });
       log(o.id, "op", "Отправил клиенту результат расчёта"); toast(`#${o.id}: результат отправлен клиенту`); render();
     });
