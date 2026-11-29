@@ -489,12 +489,7 @@
       if (b && !b.disabled) b.click(); else if (box && !$("#gpu-run")) toast("Сначала введи ключ видеокарты в блоке «Видеокарта»");
     });
     bindShifts(o);
-    $("#ac-res-send")?.addEventListener("click", async () => {          // отправка результата расчёта клиенту — с любого устройства
-      const D = S.over(o.id).draft; if (!D) return;
-      if (!await window.GPU.choose(`Отправить клиенту результат заказа #${o.id}?`, [`${D.shifts} смен, ${mmss(D.toi)} на льду. Клиент увидит его на странице заказа.`], [["Отмена", ""], ["Отправить", "go", "go"]])) return;
-      S.patch(o.id, { status: "sent", result: { url: D.url, toi: D.toi, shifts: D.shifts, periods: D.periods, until: D.until || ((D.at || Date.now() / 1000) + 60 * 86400) } });
-      log(o.id, "op", "Отправил клиенту результат расчёта"); toast(`#${o.id}: результат отправлен клиенту`); render();
-    });
+    $("#ac-res-send")?.addEventListener("click", () => sendGroup(o));   // отправка результата расчёта клиенту — с любого устройства
     const media = o.real && window.ADMIN_MEDIA;
     if (media) { loadShift(o, card.cur, true); overlayLoop(o); }
     else loadShift(o, card.cur, false);
@@ -692,6 +687,44 @@
         });
         closeModal(); toast(`Заказ${n > 1 ? "ы" : ""} ${ids.map((x) => "#" + x).join(", ")} создан${n > 1 ? "ы" : ""}`);
         location.hash = `#/admin/order/${ids[0]}`;
+      });
+    });
+  }
+
+  /* ---------- результат клиенту: одно сообщение на заявку (29.11.2026) ----------
+     Заявка из Telegram на нескольких игроков — это несколько заказов с общим groupIds. Когда готовы все,
+     клиенту уходит один текст: по строке со ссылкой на каждого игрока и общая сумма. Отправляет оператор сам. */
+  async function sendGroup(o) {
+    const resOf = (id) => S.over(id).draft || S.over(id).result;
+    const raw = S.get(o.id) || o;                      // в карточке своя копия заказа без groupIds — берём исходный
+    const all = (raw.groupIds || [o.id]).map((id) => S.get(id)).filter(Boolean);
+    const ready = all.filter((x) => resOf(x.id)?.url && S.over(x.id).status !== "sent");
+    const wait = all.filter((x) => !resOf(x.id)?.url);
+    if (!resOf(o.id)?.url) return;
+    let send = ready;
+    if (wait.length) {
+      const v = await window.GPU.choose(`В заявке ещё не готов${wait.length > 1 ? "ы" : ""} ${wait.map((x) => `№${x.number}`).join(", ")}`,
+        ["Лучше дождаться и отправить клиенту одно сообщение на всех. Можно отправить готовое сейчас, остальное потом."],
+        [["Подождать", ""], ["Отправить готовое", "go", "go"]]);
+      if (!v) return;
+    }
+    if (!send.some((x) => String(x.id) === String(o.id))) send = [raw, ...send];
+    const price = PRICES[0].price, n = send.length;
+    const line = (x) => { const R = resOf(x.id); return `№${x.number}: ${R.shifts} смен, ${mmss(R.toi)} на льду — ${R.url}`; };
+    const msg = [n > 1 ? "Привет! Смены готовы, по ссылке на каждого игрока:" : "Привет! Смены готовы.", ...send.map(line),
+      n > 1 ? `Стоимость: ${n * price} ₽ (${n} × ${price} ₽), оплата после просмотра.` : `Стоимость: ${price} ₽, оплата после просмотра.`,
+      "Если что-то не так, напиши, переделаем бесплатно."].join("\n");
+    modal(`<h3>Сообщение клиенту</h3>
+      <p class="cap">Скопируй и отправь в чат, откуда пришла заявка${raw.group ? ` №${raw.group}` : ""}.</p>
+      <pre class="a-msg" id="a-gmsg">${esc(msg)}</pre>
+      <div class="a-mact"><button class="abtn send" id="a-gcopy">Скопировать и отметить отправленным</button><button class="abtn ghost" data-close>Отмена</button></div>
+      ${wait.length ? `<p class="muted">Не готовы: ${wait.map((x) => `№${x.number} (#${x.id})`).join(", ")}. Их отправишь из их карточек.</p>` : ""}`, () => {
+      $("#a-gcopy").addEventListener("click", async () => {
+        let ok = true;
+        try { await navigator.clipboard.writeText(msg); } catch { ok = false; const r = document.createRange(); r.selectNodeContents($("#a-gmsg")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+        send.forEach((x) => { const R = resOf(x.id); S.patch(x.id, { status: "sent", result: { url: R.url, toi: R.toi, shifts: R.shifts, periods: R.periods, until: R.until || ((R.at || Date.now() / 1000) + 60 * 86400) } }); log(x.id, "op", "Отправил клиенту результат расчёта"); });
+        if (!ok) { toast("Текст выделен: скопируй его вручную"); return; }
+        closeModal(); toast(`Скопировано. Отмечены отправленными: ${send.map((x) => "#" + x.id).join(", ")}`); render();
       });
     });
   }
