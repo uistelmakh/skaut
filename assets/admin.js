@@ -666,7 +666,7 @@
         parsed = parseTgOrder(ta.value);
         const ok = ta.value.trim() && !parsed.errs.length;
         out.innerHTML = !ta.value.trim() ? "" : ok
-          ? `Понял: ${parsed.players.map((p) => `№${esc(p.number)} ${esc(p.team)}, форма ${esc(p.kitTitle.toLowerCase())}, обводка ${p.marker === "none" ? "нет" : esc(p.marker)}`).join("; ")}. ${esc(parsed.period || "вся игра")}.`
+          ? `Понял: ${parsed.players.map((p) => `№${esc(p.number)} ${esc(p.team)}, форма ${esc(p.kitTitle.toLowerCase())}, обводка ${p.marker === "none" ? "нет" : esc(((window.MARKERS || []).find((x) => x.key === p.marker) || {}).title?.toLowerCase() || p.marker)}`).join("; ")}. ${esc(parsed.period || "вся игра")}.`
           : `<span class="warn">${parsed.errs.map(esc).join("; ")}</span>`;
         go.disabled = !ok;
       };
@@ -779,8 +779,10 @@
       root = view; parts = rest;
       window.scrollTo(0, 0);
       ensureMedia(render);
-      offStore?.(); offStore = S.on(() => { if (!parts[0]) render(); });
-      clearInterval(ivList); ivList = setInterval(() => { if (!parts[0] && !/INPUT/.test(document.activeElement?.tagName)) render(); }, 5000);
+      /* очередь обновляется сама, но не под открытым окном и не под полем, в которое пишут: перерисовка их сносила */
+      const busy = () => !!$("#a-modal") || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
+      offStore?.(); offStore = S.on(() => { if (!parts[0] && !busy()) render(); });
+      clearInterval(ivList); ivList = setInterval(() => { if (!parts[0] && !busy()) render(); }, 5000);
     },
     unmount() {
       cleanup.forEach((f) => f()); cleanup = []; cancelAnimationFrame(raf); offStore?.(); offStore = null; clearInterval(ivList); card = null;
