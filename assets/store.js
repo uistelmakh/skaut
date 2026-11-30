@@ -29,7 +29,13 @@
     if (o.status && ["sent", "refused", "ready"].includes(o.status)) return o.status;
     /* заказ для видеокарты: до кнопки — «ждёт запуска», после — «ИИ работает», пока результат не отправлен
        (что с расчётом на самом деле, показывает блок «Видеокарта» в карточке) */
-    if (gpuOrder(o)) return (read().over[o.id] || {}).gpu ? "ai" : "wait";
+    if (gpuOrder(o)) {
+      const v = read().over[o.id] || {};
+      /* результат расчёта выложен (поле draft), а клиенту ещё не отправлен — заказ ждёт проверки, а не «ИИ работает»
+         (30.11.2026: №81 и №12 досчитались, а в очереди висели как «ИИ работает») */
+      if (v.draft?.url) return "ready";
+      return v.gpu ? "ai" : "wait";
+    }
     const dt = now - o.created; let p = "new";
     for (const [t, s] of PHASES) if (dt >= t) p = s;
     return p;
