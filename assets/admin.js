@@ -719,6 +719,14 @@
       if (st === "fault") out.fault.push({ k, why });
       else if (st === "absent" || st === "unknown") (ok.includes(String(k)) ? out.absent : out.ask).push({ k, why: why || "смен нет, проверка не делалась (старый расчёт)" });
     });
+    // период заказа, которого в результате нет совсем, — сбой на машине (заказ 56496, 30.11.2026: 2-й период упал
+    // по памяти видеокарты, а результат пришёл как «Готово к проверке» с 1-м и 3-м)
+    if (R?.url) {
+      const o = S.get(id) || {}, sc = String(o.scope || "game");
+      const want = sc === "game" ? [1, 2, 3] : /^p[123]$/.test(sc) ? [+sc[1]] : [];
+      const have = (R.periods || Object.keys(R.per || {})).map(Number);
+      want.filter((k) => !have.includes(k)).forEach((k) => out.fault.push({ k: String(k), why: "не посчитан — расчёт упал на машине, нужен пересчёт этого периода" }));
+    }
     out.block = out.fault.length > 0 || out.ask.length > 0;
     return out;
   }
