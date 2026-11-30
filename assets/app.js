@@ -328,6 +328,9 @@
   }
 
   /* ================= ФОРМА ЗАКАЗА ================= */
+  /* ссылка на прямой эфир VK (vkvideo.ru/live-217068414_456241369) — это та же запись, что video-…: после эфира
+     VK хранит её под тем же номером. Расчёт и проверка понимают только video-…, поэтому меняем сразу в поле (30.11.2026) */
+  const normUrl = (v) => String(v || "").trim().replace(/(vkvideo\.ru|vk\.com|vk\.ru)\/live(-?\d+_\d+)/i, "$1/video$2");
   /* Проверка ссылки прямо в поле. В демо это проверка по домену и виду адреса: саму запись не открываем. */
   function checkUrl(raw) {
     const v = (raw || "").trim();
@@ -538,10 +541,10 @@
     };
 
     /* ссылка и период */
-    url.addEventListener("input", () => { o.url = url.value.trim(); if (url.classList.contains("bad") && checkUrl(o.url)?.ok) setErr(url, "#err-url", false); paintUrl(); });
+    url.addEventListener("input", () => { const nv = normUrl(url.value); if (nv !== url.value.trim()) url.value = nv; o.url = nv; if (url.classList.contains("bad") && checkUrl(o.url)?.ok) setErr(url, "#err-url", false); paintUrl(); });
     url.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#o2-num")?.focus(); } });
     $("#o2-paste").addEventListener("click", async () => {
-      try { const t = (await navigator.clipboard.readText()).trim(); if (t) { url.value = t; o.url = t; paintUrl(); (checkUrl(t)?.ok ? $("#o2-num") : url)?.focus(); } }
+      try { const t = normUrl(await navigator.clipboard.readText()); if (t) { url.value = t; o.url = t; paintUrl(); (checkUrl(t)?.ok ? $("#o2-num") : url)?.focus(); } }
       catch { url.focus(); toast("Вставь ссылку вручную: долгое нажатие в поле"); }
     });
     $("#scopes").addEventListener("click", (e) => { const b = e.target.closest("[data-scope]"); if (!b) return; o.scope = b.dataset.scope; $$("button", $("#scopes")).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); $("#o2-chips").innerHTML = stageChips(); saveDraft(); });
@@ -881,7 +884,7 @@
 
   /* подгрузка по требованию: админка и демо-заказы нужны только своим экранам */
   const lazy = {};
-  const ASSET_V = "20261130d";                    // та же версия, что ?v= в index.html
+  const ASSET_V = "20261130e";                    // та же версия, что ?v= в index.html
   function need(src) {
     return lazy[src] ||= new Promise((done) => {
       const url = src + "?v=" + ASSET_V;      // версия: после выкладки браузер не берёт старую админку из кэша
