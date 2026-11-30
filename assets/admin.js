@@ -798,10 +798,13 @@
   const hms = (t) => { if (t == null || isNaN(t)) return "—"; t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return `${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(s).padStart(2, "0")}`; };
   const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
   let MK = null;                                           // состояние открытой разметки
+  /* запись трансляции на машине отстаёт от плеера VK: табло 9:52 в VK = 9:58 у машины в ту же секунду (заказ 13652,
+     30.11.2026; то же в п.2) — смены ИИ переводим во время плеера, иначе сравнение сдвинуто на 6–7 с */
+  const VK_LAG = 6.6;
   function mkAi(o) {                                       // смены ИИ по периодам: [{n, a, b, t0, t1, approx, flags}]
     const D = S.over(o.id).draft || S.over(o.id).result, out = {};
     Object.entries(D?.per || {}).forEach(([k, v]) => {
-      out[k] = (v.list || []).filter((r) => r.ts != null).map((r) => ({ n: r.n, a: r.a, b: r.b, t0: r.ts, t1: r.te ?? r.ts + (r.sec || 0), approx: r.te == null, flags: r.flags || [], vis: r.vis, sec: r.sec }));
+      out[k] = (v.list || []).filter((r) => r.ts != null).map((r) => ({ n: r.n, a: r.a, b: r.b, t0: r.ts - VK_LAG, t1: (r.te ?? r.ts + (r.sec || 0)) - VK_LAG, approx: r.te == null, flags: r.flags || [], vis: r.vis, sec: r.sec }));
     });
     return out;
   }
