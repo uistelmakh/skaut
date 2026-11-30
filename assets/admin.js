@@ -258,10 +258,12 @@
     </aside>`;
     const dr = !media && S.cloud ? (S.over(o.id).draft || S.over(o.id).result) : null;      // выложенный результат расчёта (tools/gpu.py publish)
     const drSent = dr && S.over(o.id).status === "sent" && S.over(o.id).result?.url === dr.url;
-    const drHtml = dr ? `<div class="ac-res"><span class="ac-res-st ${drSent ? "sent" : ""}">${drSent ? "Отправлено клиенту" : "Готово к проверке"}</span>
+    const chk = dr ? resCheck(o.id, dr) : null;
+    const drHtml = dr ? `<div class="ac-res${!drSent && chk.fault.length ? " bad" : !drSent && chk.ask.length ? " ask" : ""}"><span class="ac-res-st ${drSent ? "sent" : ""}">${drSent ? "Отправлено клиенту" : chk.fault.length ? "Сбой расчёта" : chk.ask.length ? "Нужна проверка" : "Готово к проверке"}</span>
         <b>${dr.shifts} смен · ${mmss(dr.toi)} на льду</b>
+        ${drSent ? "" : checkHtml(o, dr)}
         ${dr.per ? shiftsHtml(o, dr) : ""}
-        <div class="ac-res-btns"><a class="abtn" href="${esc(dr.url)}" target="_blank" rel="noopener">Открыть результат</a>${drSent || EDIT.has(String(o.id)) || (rebuildState(o) && !rebuildState(o).done) ? "" : `<button class="abtn send" id="ac-res-send">Отправить клиенту</button>`}</div>
+        <div class="ac-res-btns"><a class="abtn" href="${esc(dr.url)}" target="_blank" rel="noopener">Открыть результат</a>${drSent || chk.block || EDIT.has(String(o.id)) || (rebuildState(o) && !rebuildState(o).done) ? "" : `<button class="abtn send" id="ac-res-send">Отправить клиенту</button>`}</div>
         <small>${drSent ? "Клиент видит эту страницу в кабинете и на странице заказа." : "По кнопке «Открыть результат» — та самая страница, которую увидит клиент. Пока не отправишь, он её не видит."}</small></div>` : "";
     const center = `<section class="ac-center" aria-label="Видео и смены">
       ${drHtml}
@@ -496,6 +498,11 @@
     });
     bindShifts(o);
     $("#ac-res-send")?.addEventListener("click", () => sendGroup(o));   // отправка результата расчёта клиенту — с любого устройства
+    root.querySelectorAll("[data-absent]").forEach((b) => b.addEventListener("click", () => {   // V29: владелец подтвердил «не выходил»
+      const R = S.over(o.id).draft || S.over(o.id).result, prev = S.over(o.id).absentOk || {};
+      const per = [...new Set([...(prev.url === R.url ? prev.per || [] : []), b.dataset.absent].map(String))];
+      S.patch(o.id, { absentOk: { url: R.url, per } }); log(o.id, "op", `Подтвердил: ${perName(b.dataset.absent)} — на лёд не выходил`); render();
+    }));
     const media = o.real && window.ADMIN_MEDIA;
     if (media) { loadShift(o, card.cur, true); overlayLoop(o); }
     else loadShift(o, card.cur, false);
@@ -700,23 +707,48 @@
   /* ---------- результат клиенту: одно сообщение на заявку (29.11.2026) ----------
      Заявка из Telegram на нескольких игроков — это несколько заказов с общим groupIds. Когда готовы все,
      клиенту уходит один текст: по строке со ссылкой на каждого игрока и общая сумма. Отправляет оператор сам. */
+  /* V29: можно ли отдавать результат. fault — сбой (scout/health.py), absent — похоже, не выходил: подтверждает владелец.
+     Старые выкладки без health: 0 смен = «не проверено» — тоже ждёт подтверждения */
+  const perName = (k) => (String(k) === "4" ? "овертайм" : `${k}-й период`);
+  function resCheck(id, R) {
+    R = R || S.over(id).draft || S.over(id).result;
+    const ok = (S.over(id).absentOk || {}).url === R?.url ? (S.over(id).absentOk.per || []).map(String) : [];
+    const out = { fault: [], ask: [], absent: [] };
+    Object.entries(R?.per || {}).forEach(([k, v]) => {
+      const st = v.health?.state || (v.shifts ? "ok" : "unknown"), why = (v.health?.why || []).join("; ");
+      if (st === "fault") out.fault.push({ k, why });
+      else if (st === "absent" || st === "unknown") (ok.includes(String(k)) ? out.absent : out.ask).push({ k, why: why || "смен нет, проверка не делалась (старый расчёт)" });
+    });
+    out.block = out.fault.length > 0 || out.ask.length > 0;
+    return out;
+  }
+  function checkHtml(o, dr) {
+    const c = resCheck(o.id, dr);
+    if (!c.fault.length && !c.ask.length && !c.absent.length) return "";
+    return `${c.fault.length ? `<div class="ac-chk bad"><b>Сбой расчёта — клиенту не отправлять</b><ul>${c.fault.map((x) => `<li>${perName(x.k)}: ${esc(x.why)}</li>`).join("")}</ul><small>Это ошибка программы, а не игра. Нужен пересчёт после починки.</small></div>` : ""}
+      ${c.ask.map((x) => `<div class="ac-chk ask"><b>${perName(x.k)[0].toUpperCase() + perName(x.k).slice(1)}: смен нет</b><small>${esc(x.why)}. Открой период и проверь глазами: игрок правда не выходил на лёд (травма, удаление, не выпускали)?</small><button class="abtn" data-absent="${esc(x.k)}" type="button">Да, не выходил</button></div>`).join("")}
+      ${c.absent.length ? `<p class="ac-chk ok">Подтверждено: не выходил — ${c.absent.map((x) => perName(x.k)).join(", ")}. Клиент увидит это в сообщении.</p>` : ""}`;
+  }
+
   async function sendGroup(o) {
     const resOf = (id) => S.over(id).draft || S.over(id).result;
     const raw = S.get(o.id) || o;                      // в карточке своя копия заказа без groupIds — берём исходный
     const all = (raw.groupIds || [o.id]).map((id) => S.get(id)).filter(Boolean);
-    const ready = all.filter((x) => resOf(x.id)?.url && S.over(x.id).status !== "sent");
-    const wait = all.filter((x) => !resOf(x.id)?.url);
     if (!resOf(o.id)?.url) return;
+    if (resCheck(o.id).block) { toast("Этот результат пока нельзя отправлять: сбой или не подтверждён период без смен"); return; }
+    const ready = all.filter((x) => resOf(x.id)?.url && S.over(x.id).status !== "sent" && !resCheck(x.id).block);
+    const wait = all.filter((x) => !resOf(x.id)?.url || (S.over(x.id).status !== "sent" && resCheck(x.id).block));
     let send = ready;
     if (wait.length) {
-      const v = await window.GPU.choose(`В заявке ещё не готов${wait.length > 1 ? "ы" : ""} ${wait.map((x) => `№${x.number}`).join(", ")}`,
+      const v = await window.GPU.choose(`В заявке ещё не готов${wait.length > 1 ? "ы" : ""} ${wait.map((x) => `№${x.number}${resOf(x.id)?.url ? " (сбой или нужна проверка)" : ""}`).join(", ")}`,
         ["Лучше дождаться и отправить клиенту одно сообщение на всех. Можно отправить готовое сейчас, остальное потом."],
         [["Подождать", ""], ["Отправить готовое", "go", "go"]]);
       if (!v) return;
     }
     if (!send.some((x) => String(x.id) === String(o.id))) send = [raw, ...send];
     const price = PRICES[0].price, n = send.length;
-    const line = (x) => { const R = resOf(x.id); return `№${x.number}: ${R.shifts} смен, ${mmss(R.toi)} на льду — ${R.url}`; };
+    const line = (x) => { const R = resOf(x.id), off = resCheck(x.id, R).absent.map((a) => perName(a.k));
+      return `№${x.number}: ${R.shifts} смен, ${mmss(R.toi)} на льду${off.length ? ` (${off.join(", ")}: на лёд не выходил)` : ""} — ${R.url}`; };
     const msg = [n > 1 ? "Привет! Смены готовы, по ссылке на каждого игрока:" : "Привет! Смены готовы.", ...send.map(line),
       n > 1 ? `Стоимость: ${n * price} ₽ (${n} × ${price} ₽), оплата после просмотра.` : `Стоимость: ${price} ₽, оплата после просмотра.`,
       "Если что-то не так, напиши, переделаем бесплатно."].join("\n");
