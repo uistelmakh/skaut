@@ -462,3 +462,41 @@ body[data-app="admin"] :focus-visible { outline: 2px solid var(--a-acc2); outlin
 .ac-flags-note { margin: 0; color: var(--a-doubt); font-size: 13px; }
 .ac-rb { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(47, 107, 255, .14); font-size: 13px; }
 .ac-rb.ok { background: rgba(52, 210, 123, .14); } .ac-rb.bad { background: rgba(240, 87, 75, .14); }
+
+/* ---------- разметка вручную (#/admin/mark/<id>): трансляция VK, «Вышел»/«Ушёл», клик «где он», сравнение с ИИ ---------- */
+.mk { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; padding: 14px 18px 40px; max-width: 1640px; margin: 0 auto; }
+.mk-vid { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
+.mk-vid iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.mk-ov { position: absolute; inset: 0; pointer-events: none; }
+.mk-ov.on { pointer-events: auto; cursor: crosshair; box-shadow: inset 0 0 0 3px var(--a-doubt); }
+.mk-ov i { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid var(--a-yes); border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, .6); }
+.mk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.mk-sp { flex: 1; }
+.mk-clock { font: 700 20px/1 ui-monospace, monospace; font-variant-numeric: tabular-nums; padding: 9px 12px; background: var(--a-panel2); border-radius: 10px; }
+.mk-state { font-weight: 700; padding: 8px 12px; border-radius: 99px; background: var(--a-panel2); color: var(--a-ink2); }
+.mk-state.on { background: rgba(61, 255, 46, .15); color: var(--a-yes); }
+.mk-b { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; font: inherit; font-weight: 600; color: var(--a-ink); background: var(--a-panel2); border: 1px solid var(--a-line2); border-radius: 10px; cursor: pointer; }
+.mk-b.in { background: var(--a-yes); border-color: var(--a-yes); color: #08130a; }
+.mk-b.out { background: var(--a-no); border-color: var(--a-no); color: #fff; }
+.mk-b.on { border-color: var(--a-doubt); color: var(--a-doubt); }
+.mk-b kbd { font-size: 11px; opacity: .75; }
+.mk-pers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.mk-pc { height: 36px; padding: 0 12px; font: inherit; color: var(--a-ink2); background: transparent; border: 1px solid var(--a-line2); border-radius: 99px; cursor: pointer; }
+.mk-pc.on { color: var(--a-ink); border-color: var(--a-acc); background: var(--a-panel2); }
+.mk-pc small { color: var(--a-ink3); }
+.mk-done { display: inline-flex; align-items: center; gap: 6px; color: var(--a-ink2); margin-left: 6px; }
+.mk-hint { color: var(--a-ink2); font-size: 14px; line-height: 1.6; margin: 12px 0 0; }
+.mk-saved { color: var(--a-yes); }
+.mk-side { background: var(--a-panel); border: 1px solid var(--a-line); border-radius: 14px; padding: 12px 14px; max-height: calc(100vh - 110px); overflow: auto; }
+.mk-side h3 { font-size: 15px; margin: 4px 0 8px; } .mk-side section + section { margin-top: 16px; }
+.mk-side ol { list-style: none; margin: 0; padding: 0; }
+.mk-mine li { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--a-line); font-variant-numeric: tabular-nums; }
+.mk-mine li small, .mk-cmp small { color: var(--a-ink3); }
+.mk-mine button, .mk-cmp button { font: inherit; color: var(--a-ink2); background: var(--a-panel2); border: 1px solid var(--a-line2); border-radius: 8px; padding: 3px 8px; cursor: pointer; }
+.mk-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.mk-sum div { background: var(--a-panel2); border-radius: 10px; padding: 10px; } .mk-sum b { display: block; font-size: 26px; line-height: 1.1; } .mk-sum span { color: var(--a-ink2); font-size: 13px; }
+.mk-cmp li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; padding: 8px 8px 8px 10px; margin-bottom: 6px; border-radius: 10px; border-left: 4px solid var(--a-line2); background: var(--a-bg2); }
+.mk-cmp li small { display: block; margin-top: 2px; }
+.mk-cmp li.ok { border-left-color: var(--a-yes); } .mk-cmp li.part { border-left-color: var(--a-doubt); } .mk-cmp li.bad { border-left-color: var(--a-no); } .mk-cmp li.miss { border-left-color: var(--a-acc); }
+.mk-note { color: var(--a-ink2); font-size: 13px; margin: 6px 0; }
+@media (max-width: 1050px) { .mk { grid-template-columns: 1fr; padding: 12px 16px 40px; } .mk-side { max-height: none; } .mk-sp { display: none; } }

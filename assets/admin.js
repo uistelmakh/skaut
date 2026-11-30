@@ -246,7 +246,7 @@
     const left = `<aside class="ac-left" aria-label="Заказ клиента и причина">
       <section class="ac-box"><h3>Прислал клиент</h3>
         <dl class="ac-dl">
-          <dt>Трансляция</dt><dd><a href="https://${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url)}</a></dd>
+          <dt>Трансляция</dt><dd><a href="https://${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url)}</a>${vkIds(o.url) && S.cloud ? `<br><a href="#/admin/mark/${o.id}">${markLabel(o.id)}</a>` : ""}</dd>
           <dt>Игрок</dt><dd class="ac-player"><i class="a-kit big" style="--c:${kit.hex}"></i><b>№${o.number}</b><span>${esc(kit.title.toLowerCase())} форма, ${esc(o.team)}</span></dd>
           <dt>Как узнать</dt><dd>${o.howto ? `«${esc(o.howto)}»` : `<span class="muted">не написал</span>`}</dd>
           <dt>Матч</dt><dd>${esc(o.home)} – ${esc(o.away)}, ${esc(o.date)}, ${esc(o.period)}</dd>
@@ -263,7 +263,7 @@
         <b>${dr.shifts} смен · ${mmss(dr.toi)} на льду</b>
         ${drSent ? "" : checkHtml(o, dr)}
         ${dr.per ? shiftsHtml(o, dr) : ""}
-        <div class="ac-res-btns"><a class="abtn" href="${esc(dr.url)}" target="_blank" rel="noopener">Открыть результат</a>${drSent || chk.block || EDIT.has(String(o.id)) || (rebuildState(o) && !rebuildState(o).done) ? "" : `<button class="abtn send" id="ac-res-send">Отправить клиенту</button>`}</div>
+        <div class="ac-res-btns"><a class="abtn" href="${esc(dr.url)}" target="_blank" rel="noopener">Открыть результат</a>${vkIds(o.url) ? `<a class="abtn" href="#/admin/mark/${o.id}">${markLabel(o.id)}</a>` : ""}${drSent || chk.block || EDIT.has(String(o.id)) || (rebuildState(o) && !rebuildState(o).done) ? "" : `<button class="abtn send" id="ac-res-send">Отправить клиенту</button>`}</div>
         <small>${drSent ? "Клиент видит эту страницу в кабинете и на странице заказа." : "По кнопке «Открыть результат» — та самая страница, которую увидит клиент. Пока не отправишь, он её не видит."}</small></div>` : "";
     const center = `<section class="ac-center" aria-label="Видео и смены">
       ${drHtml}
@@ -775,6 +775,186 @@
     });
   }
 
+  /* ================= разметка вручную (эталон человека) =================
+     #/admin/mark/<id>: трансляция VK прямо на странице (плеер VK с js_api — время в секундах трансляции, то же, что
+     поле ts у смен ИИ), кнопки «Вышел»/«Ушёл» и клик «где он» по кадру. Хранится в заказе: over.truth =
+     {marks: [{k: "in"|"out", t}], me: [{t, x, y}], done: {"2": true}, at}. Сравнение с ИИ — только по периодам,
+     отмеченным «размечен целиком». Для чего: эталон для поиска ошибок и, позже, подсказки модели (клики «где он»).
+     Заказ 13652 (№12), 30.11.2026: ИИ показывал смены, где игрока нет среди пятерых на льду. */
+  function vkIds(url) { const m = String(url || "").match(/video(-?\d+)_(\d+)/); return m ? { oid: m[1], id: m[2] } : null; }
+  function markLabel(id) {
+    const T = S.over(id).truth, n = T ? mkShifts(T.marks || []).length : 0;
+    return n ? `Разметка вручную (${n} ${n === 1 ? "смена" : n < 5 ? "смены" : "смен"})` : "Разметить вручную";
+  }
+  function mkShifts(marks) {
+    const out = []; let cur = null;
+    for (const m of [...marks].sort((a, b) => a.t - b.t)) {
+      if (m.k === "in") { if (cur) out.push(cur); cur = { t0: m.t, t1: null }; }
+      else if (cur) { cur.t1 = m.t; out.push(cur); cur = null; } else out.push({ t0: null, t1: m.t });
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  const hms = (t) => { if (t == null || isNaN(t)) return "—"; t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return `${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(s).padStart(2, "0")}`; };
+  const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  let MK = null;                                           // состояние открытой разметки
+  function mkAi(o) {                                       // смены ИИ по периодам: [{n, a, b, t0, t1, approx, flags}]
+    const D = S.over(o.id).draft || S.over(o.id).result, out = {};
+    Object.entries(D?.per || {}).forEach(([k, v]) => {
+      out[k] = (v.list || []).filter((r) => r.ts != null).map((r) => ({ n: r.n, a: r.a, b: r.b, t0: r.ts, t1: r.te ?? r.ts + (r.sec || 0), approx: r.te == null, flags: r.flags || [], vis: r.vis, sec: r.sec }));
+    });
+    return out;
+  }
+  function mkRange(ai, k) { const l = ai[k] || []; return l.length ? [Math.min(...l.map((r) => r.t0)), Math.max(...l.map((r) => r.t1))] : null; }
+  function mkPeriodOf(t) {                                  // к какому периоду относится момент: по сменам ИИ, иначе выбранный
+    let best = null, bd = Infinity;
+    Object.keys(MK.ai).forEach((k) => { const r = mkRange(MK.ai, k); if (!r) return; const d = t < r[0] ? r[0] - t : t > r[1] ? t - r[1] : 0; if (d < bd) { bd = d; best = k; } });
+    return best && bd < 600 ? best : MK.per;
+  }
+  function mkCompare(k) {
+    const ai = MK.ai[k] || [], mine = mkShifts(MK.T.marks).filter((s) => s.t0 != null && s.t1 != null && mkPeriodOf((s.t0 + s.t1) / 2) === k);
+    const rows = ai.map((r) => {
+      const len = Math.max(1, r.t1 - r.t0), inMine = mine.reduce((n, m) => n + ov(r.t0, r.t1, m.t0, m.t1), 0), frac = inMine / len;
+      const pair = mine.reduce((b, m) => (ov(r.t0, r.t1, m.t0, m.t1) > (b ? ov(r.t0, r.t1, b.t0, b.t1) : 0) ? m : b), null);
+      return { r, frac, inMine, len, st: frac >= 0.75 ? "ok" : frac >= 0.25 ? "part" : "bad", d0: pair ? r.t0 - pair.t0 : null, d1: pair ? r.t1 - pair.t1 : null };
+    });
+    const miss = mine.filter((m) => ai.reduce((n, r) => n + ov(r.t0, r.t1, m.t0, m.t1), 0) < 0.25 * (m.t1 - m.t0));
+    const aiT = rows.reduce((n, x) => n + x.len, 0), okT = rows.reduce((n, x) => n + x.inMine, 0);
+    const myT = mine.reduce((n, m) => n + (m.t1 - m.t0), 0), covT = mine.reduce((n, m) => n + ai.reduce((q, r) => q + ov(r.t0, r.t1, m.t0, m.t1), 0), 0);
+    return { rows, miss, mine, prec: aiT ? okT / aiT : null, rec: myT ? covT / myT : null, approx: ai.some((r) => r.approx) };
+  }
+  function mkSave() {
+    clearTimeout(MK.sv); $("#mk-saved") && ($("#mk-saved").textContent = "сохраняю…");
+    MK.sv = setTimeout(() => { S.patch(MK.id, { truth: { ...MK.T, at: Date.now() } }); $("#mk-saved") && ($("#mk-saved").textContent = `сохранено ✓`); }, 500);
+  }
+  function mkNow() { try { return MK.P ? MK.P.getCurrentTime() : null; } catch { return null; } }
+  function mkSeek(t) { try { MK.P?.seek(Math.max(0, t)); } catch { /* плеер ещё не готов */ } }
+  function mkMark(k) {
+    const t = mkNow(); if (t == null) { toast("Плеер ещё не загрузился"); return; }
+    MK.T.marks.push({ k, t: +t.toFixed(2) }); MK.lastWhat = "m"; mkSave(); mkList(); toast(k === "in" ? `Вышел: ${hms(t)}` : `Ушёл: ${hms(t)}`);
+  }
+  function mkUndo() {                                     // отменяет последнее действие: клик «где он» или отметку
+    if (MK.lastWhat === "me" && MK.T.me.length) MK.T.me.pop(); else if (MK.T.marks.length) MK.T.marks.pop(); else return;
+    MK.lastWhat = "m"; mkSave(); mkList(); mkTick();
+  }
+  function markView(id) {
+    const o = byId(id);
+    if (!o) return chrome(`<div class="adm-main"><div class="a-empty"><b>Заказ #${esc(id)} не найден</b><a href="#/admin">К очереди</a></div></div>`);
+    const vk = vkIds(o.url);
+    const crumb = `<a class="adm-back" href="#/admin/order/${o.id}" title="К заказу (Esc)">${icon.back}<span>Заказ #${o.id}</span></a><span class="adm-crumb">Разметка вручную · №${esc(o.number)}</span>`;
+    if (!vk) return chrome(`<div class="adm-main"><div class="a-empty"><b>Разметка работает только с трансляциями VK</b><a href="#/admin/order/${o.id}">К заказу</a></div></div>`, crumb);
+    return chrome(`<div class="mk">
+      <section class="mk-main">
+        <div class="mk-vid"><div id="mk-frame"></div><div class="mk-ov" id="mk-ov" aria-hidden="true"></div></div>
+        <div class="mk-bar">
+          <span class="mk-clock" id="mk-clock" title="Время трансляции и период">—</span><span class="mk-state" id="mk-state">на скамейке</span>
+          <button class="mk-b in" id="mk-in" type="button">Вышел на лёд${kbd("В")}</button><button class="mk-b out" id="mk-out" type="button">Ушёл${kbd("У")}</button>
+          <button class="mk-b" id="mk-me" type="button" aria-pressed="false">Где он: клик по кадру${kbd("Г")}</button>
+          <span class="mk-sp"></span>
+          <button class="mk-b" data-sk="-10" type="button">−10 с</button><button class="mk-b" data-sk="-2" type="button">−2 с</button><button class="mk-b" id="mk-play" type="button">Пауза${kbd("␣")}</button><button class="mk-b" data-sk="2" type="button">+2 с</button><button class="mk-b" data-sk="10" type="button">+10 с</button>
+          <button class="mk-b" id="mk-undo" type="button">Отменить${kbd("⌫")}</button>
+        </div>
+        <div class="mk-pers" id="mk-pers"></div>
+        <p class="mk-hint">Смотри трансляцию и жми ${kbd("В")}, когда №${esc(o.number)} выходит на лёд, и ${kbd("У")}, когда уходит на скамейку. ${kbd("Г")} или кнопка «Где он» включает режим кликов: кликай по нему прямо в кадре, на ходу — так модель потом поймёт, кого искать. Стрелки — перемотка (с Shift — 10 с). Всё сохраняется само, с любого устройства. Когда разметишь период до конца, поставь галочку «размечен целиком» — тогда появится сравнение с ИИ. <span id="mk-saved" class="mk-saved"></span></p>
+        <button id="mk-focus" class="vh" type="button">фокус</button>
+      </section>
+      <aside class="mk-side" id="mk-side"></aside>
+    </div>`, crumb);
+  }
+  function mkPers() {
+    const el = $("#mk-pers"); if (!el) return;
+    const ks = [...new Set(["1", "2", "3", ...Object.keys(MK.ai)])].sort();
+    el.innerHTML = ks.map((k) => { const r = mkRange(MK.ai, k); return `<button class="mk-pc${MK.per === k ? " on" : ""}" data-per="${k}" type="button">${pname(k)}${r ? ` <small>${hms(r[0])}</small>` : ""}</button>`; }).join("")
+      + `<label class="mk-done"><input type="checkbox" id="mk-done" ${MK.T.done[MK.per] ? "checked" : ""}> ${pname(MK.per).toLowerCase()} размечен целиком</label>`
+      + ((MK.ai[MK.per] || []).length ? `<button class="mk-b" id="mk-take" type="button" title="Подставить смены ИИ этого периода как отметки — дальше поправить">Взять смены ИИ за основу</button>` : "");
+  }
+  function mkList() {
+    const side = $("#mk-side"); if (!side) return;
+    const k = MK.per, mine = mkShifts(MK.T.marks).filter((s) => mkPeriodOf(s.t0 ?? s.t1) === k), meN = MK.T.me.filter((m) => mkPeriodOf(m.t) === k).length;
+    const cmp = MK.T.done[k] && (MK.ai[k] || []).length ? mkCompare(k) : null;
+    const pct = (x) => (x == null ? "—" : `${Math.round(x * 100)}%`);
+    const mineHtml = mine.map((s, i) => `<li><b>${i + 1}</b><span>${hms(s.t0)} → ${s.t1 == null ? "…" : hms(s.t1)}${s.t0 != null && s.t1 != null ? ` <small>${Math.round(s.t1 - s.t0)} с</small>` : ""}</span><button data-go="${s.t0 ?? s.t1}" type="button" aria-label="К смене ${i + 1}">▶</button><button data-del="${s.t0 ?? ""}|${s.t1 ?? ""}" type="button" aria-label="Удалить смену ${i + 1}">✕</button></li>`).join("");
+    const cmpHtml = cmp ? `<div class="mk-sum"><div><b>${pct(cmp.prec)}</b><span>времени смен ИИ он правда на льду</span></div><div><b>${pct(cmp.rec)}</b><span>его времени ИИ нашёл</span></div></div>
+        ${cmp.approx ? `<p class="mk-note">У этого расчёта нет точного конца смен ИИ — конец взят по игровому времени, сравнение примерное.</p>` : ""}
+        <ol class="mk-cmp">${cmp.rows.map((x) => `<li class="${x.st}"><button data-go="${x.r.t0}" type="button">▶</button><div><b>ИИ, смена ${x.r.n}</b> <span>${esc(x.r.a || "")}–${esc(x.r.b || "")} · ${hms(x.r.t0)}</span>
+          <small>${x.st === "bad" ? `лишняя: по разметке его нет на льду (${Math.round((1 - x.frac) * 100)}% времени)` : x.st === "part" ? `частично: он на льду ${Math.round(x.frac * 100)}% времени смены` : "совпала"}${x.d0 != null && x.st !== "bad" ? ` · начало ${x.d0 > 0 ? "+" : ""}${Math.round(x.d0)} с, конец ${x.d1 > 0 ? "+" : ""}${Math.round(x.d1)} с` : ""}</small></div></li>`).join("")}
+          ${cmp.miss.map((m) => `<li class="miss"><button data-go="${m.t0}" type="button">▶</button><div><b>Пропущена ИИ</b> <span>${hms(m.t0)} → ${hms(m.t1)}</span><small>в разметке смена есть, у ИИ — нет</small></div></li>`).join("")}</ol>`
+      : `<p class="mk-note">${(MK.ai[k] || []).length ? "Сравнение с ИИ появится, когда отметишь период «размечен целиком»." : "Для этого периода у ИИ нет списка смен — сравнивать не с чем, но разметка сохранится."}</p>`;
+    side.innerHTML = `<section><h3>Мои смены · ${pname(k).toLowerCase()} <span class="muted">${mine.length}${meN ? ` · кликов «где он»: ${meN}` : ""}</span></h3><ol class="mk-mine">${mineHtml || '<li class="muted">Пока пусто</li>'}</ol></section>
+      <section><h3>Сравнение с ИИ</h3>${cmpHtml}</section>`;
+  }
+  function mkTick() {
+    const t = mkNow(); if (t == null) return;
+    const k = mkPeriodOf(t); if (k !== MK.per && MK.auto) { MK.per = k; mkPers(); mkList(); }
+    const sh = mkShifts(MK.T.marks), on = sh.some((s) => s.t0 != null && s.t0 <= t && (s.t1 == null || s.t1 > t));
+    try { const pl = MK.P.getState() === "playing", b = $("#mk-play"); if (b && b.dataset.pl !== String(pl)) { b.dataset.pl = pl; b.firstChild.textContent = pl ? "Пауза" : "Смотреть"; } } catch { /* */ }
+    $("#mk-clock").textContent = `${hms(t)} · ${pname(k).toLowerCase()}`;
+    const st = $("#mk-state"); st.textContent = on ? "на льду" : "на скамейке"; st.classList.toggle("on", on);
+    const ovEl = $("#mk-ov"), near = MK.T.me.filter((m) => Math.abs(m.t - t) < 0.6);
+    const key = near.map((m) => m.t).join(",");
+    if (ovEl && ovEl.dataset.k !== key) { ovEl.dataset.k = key; ovEl.innerHTML = near.map((m) => `<i style="left:${m.x * 100}%;top:${m.y * 100}%"></i>`).join(""); }
+  }
+  function bindMark(o) {
+    const vk = vkIds(o.url); if (!vk) return;
+    const T0 = S.over(o.id).truth || {};
+    MK = { id: String(o.id), T: { marks: T0.marks || [], me: T0.me || [], done: T0.done || {} }, ai: mkAi(o), per: "1", auto: true, P: null, meOn: false, sv: null, lastWhat: "m" };
+    const firstAi = Object.values(MK.ai).flat().sort((a, b) => a.t0 - b.t0)[0];
+    const lastMark = [...MK.T.marks].sort((a, b) => b.t - a.t)[0];
+    const start = Math.max(0, Math.round((lastMark ? lastMark.t : firstAi ? firstAi.t0 : 0) - 15));
+    MK.per = mkPeriodOf(start + 15);
+    $("#mk-frame").innerHTML = `<iframe id="mk-if" src="https://vkvideo.ru/video_ext.php?oid=${vk.oid}&id=${vk.id}&hd=2&js_api=1&t=${start}s" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen title="Трансляция матча"></iframe>`;
+    const init = () => { try { MK.P = window.VK.VideoPlayer($("#mk-if")); } catch (e) { toast("Плеер VK не подключился: " + e.message); } };
+    if (window.VK?.VideoPlayer) init();
+    else { const sc = document.createElement("script"); sc.src = "https://vk.com/js/api/videoplayer.js"; sc.onload = init; sc.onerror = () => toast("Не загрузился плеер VK — проверь интернет"); document.head.appendChild(sc); }
+    mkPers(); mkList();
+    const iv = setInterval(mkTick, 250); cleanup.push(() => clearInterval(iv));
+    /* клик по плееру VK забирает клавиатуру в его окно — возвращаем её странице, чтобы работали В/У/Г */
+    const back = () => setTimeout(() => { if (document.activeElement?.tagName === "IFRAME") $("#mk-focus")?.focus(); }, 0);
+    window.addEventListener("blur", back); cleanup.push(() => window.removeEventListener("blur", back));
+    cleanup.push(() => { if (MK?.sv) { clearTimeout(MK.sv); S.patch(MK.id, { truth: { ...MK.T, at: Date.now() } }); } MK = null; });
+    $("#mk-in").addEventListener("click", () => mkMark("in"));
+    $("#mk-out").addEventListener("click", () => mkMark("out"));
+    $("#mk-undo").addEventListener("click", mkUndo);
+    $("#mk-me").addEventListener("click", mkMeToggle);
+    $("#mk-play").addEventListener("click", mkPlay);
+    root.querySelectorAll("[data-sk]").forEach((b) => b.addEventListener("click", () => { const t = mkNow(); if (t != null) mkSeek(t + +b.dataset.sk); }));
+    $("#mk-ov").addEventListener("click", (e) => {
+      const t = mkNow(); if (t == null || !MK.meOn) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      MK.T.me.push({ t: +t.toFixed(2), x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) });
+      MK.lastWhat = "me"; mkSave(); mkList(); mkTick(); toast(`Отмечен в кадре: ${hms(t)}`);
+    });
+    root.addEventListener("click", (e) => {
+      const go = e.target.closest("[data-go]"); if (go) { mkSeek(+go.dataset.go - 3); return; }
+      const del = e.target.closest("[data-del]");
+      if (del) { const [a, b] = del.dataset.del.split("|").map((x) => (x === "" ? null : +x)); MK.T.marks = MK.T.marks.filter((m) => !((m.k === "in" && m.t === a) || (m.k === "out" && m.t === b))); mkSave(); mkList(); return; }
+      const pc = e.target.closest("[data-per]");
+      if (pc && pc.classList.contains("mk-pc")) { MK.per = pc.dataset.per; MK.auto = false; const r = mkRange(MK.ai, MK.per); if (r) mkSeek(r[0] - 20); mkPers(); mkList(); setTimeout(() => { MK && (MK.auto = true); }, 3000); return; }
+      if (e.target.id === "mk-take") {
+        if (MK.T.marks.some((m) => mkPeriodOf(m.t) === MK.per) && !confirm(`Заменить твои отметки за ${pname(MK.per).toLowerCase()} сменами ИИ?`)) return;
+        MK.T.marks = MK.T.marks.filter((m) => mkPeriodOf(m.t) !== MK.per).concat((MK.ai[MK.per] || []).flatMap((r) => [{ k: "in", t: r.t0 }, { k: "out", t: r.t1 }]));
+        mkSave(); mkList(); toast("Смены ИИ подставлены — проверь каждую, удали лишние, добавь пропущенные");
+      }
+    });
+    root.addEventListener("change", (e) => { if (e.target.id === "mk-done") { MK.T.done = { ...MK.T.done, [MK.per]: e.target.checked }; mkSave(); mkList(); } });
+  }
+  function mkPlay() { try { MK.P.getState() === "playing" ? MK.P.pause() : MK.P.play(); } catch { /* плеер не готов */ } }
+  function mkMeToggle() {
+    MK.meOn = !MK.meOn; $("#mk-ov").classList.toggle("on", MK.meOn); $("#mk-me").setAttribute("aria-pressed", MK.meOn); $("#mk-me").classList.toggle("on", MK.meOn);
+    /* на паузе плеер VK закрывает кадр своей лентой «Смотрите также» — поэтому не останавливаем: клик по нему на ходу */
+    if (MK.meOn) toast(`Кликай по №${byId(MK.id)?.number} прямо на ходу. Выключить — ещё раз Г`);
+  }
+  function mkKey(e) {
+    const k = e.key.toLowerCase();
+    if (k === "в" || k === "d") { e.preventDefault(); mkMark("in"); return true; }
+    if (k === "у" || k === "e") { e.preventDefault(); mkMark("out"); return true; }
+    if (k === "г" || k === "u") { e.preventDefault(); mkMeToggle(); return true; }
+    if (e.key === " ") { e.preventDefault(); mkPlay(); return true; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const t = mkNow(); if (t != null) mkSeek(t + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 10 : 2)); return true; }
+    if (e.key === "Backspace") { e.preventDefault(); mkUndo(); return true; }
+    return false;
+  }
+
   function modal(html, bind) {
     closeModal();
     const m = document.createElement("div"); m.className = "a-modal"; m.id = "a-modal";
@@ -794,10 +974,12 @@
       if ($("#a-modal")) return closeModal();
       if (help && !help.hidden) { help.hidden = true; return; }
       if (card && (card.pick || card.add)) { setPick(false); card.add = null; drawTl(byId(card.id)); return; }
+      if (location.hash.includes("/mark/")) { location.hash = `#/admin/order/${parts[1]}`; return; }
       if (location.hash.includes("/order/")) { location.hash = "#/admin"; }
       return;
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (parts[0] === "mark") { if (e.key === "Escape") { location.hash = `#/admin/order/${parts[1]}`; return; } mkKey(e); return; }
     if (e.key === "?") { help.hidden = !help.hidden; return; }
     if ($("#a-modal")) return;
     const k = e.key.toLowerCase();
@@ -830,10 +1012,10 @@
   let parts = [];
   function render() {
     cleanup.forEach((f) => f()); cleanup = []; cancelAnimationFrame(raf);
-    const isCard = parts[0] === "order" && parts[1];
+    const isCard = parts[0] === "order" && parts[1], isMark = parts[0] === "mark" && parts[1];
     if (!isCard) card = null;
     watchHelp();
-    root.innerHTML = isCard ? cardView(parts[1]) : listView();
+    root.innerHTML = isCard ? cardView(parts[1]) : isMark ? markView(parts[1]) : listView();
     document.title = `${freshHelp.size ? `(${freshHelp.size}) ` : ""}${B.name}: оператор${isCard ? ` #${parts[1]}` : ""}`;
     $("#a-bell").addEventListener("click", () => { const on = !soundOn(); try { localStorage.setItem(SOUND, on ? "1" : "0"); } catch { /* без хранилища */ } if (on) beep(); render(); });
     $("#a-help").addEventListener("click", () => { const h = $("#a-helpbox"); h.hidden = !h.hidden; });
@@ -852,6 +1034,7 @@
     $("#a-helpbox").addEventListener("click", (e) => { if (e.target.id === "a-helpbox") e.currentTarget.hidden = true; });
     $("#a-q").addEventListener("keydown", (e) => { if (e.key === "Enter" && ctx.rows?.length) { location.hash = `#/admin/order/${ctx.rows[0]}`; } });
     if (isCard) { const o = byId(parts[1]); if (o) bindCard(o); $("#a-q").addEventListener("focus", () => { location.hash = "#/admin"; }, { once: true }); }
+    else if (isMark) { const o = byId(parts[1]); if (o) bindMark(o); }
     else bindList();
   }
   function ensureMedia(cb) {
