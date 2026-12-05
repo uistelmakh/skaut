@@ -63,7 +63,17 @@
   const perText = (ps) => { const main = (ps || []).filter((p) => p !== 4); return main.join(", ") + ((ps || []).includes(4) ? `${main.length ? " и " : ""}овертайм, если был` : ""); };
   /* отметка «расчёт запускали»: по ней заявка уходит из «ждёт запуска» (assets/store.js) */
   const mark = (id, job, at) => { const S = window.STORE; if (!S || S.over(id).gpu) return false; S.patch(id, { gpu: { job: job || null, at: at || Date.now() } }); return true; };
-  const status = (id) => api("GET", { action: "status", id: String(id) });
+  /* В заявке на нескольких игроков задание одно, и старый пускатель отдаёт одну запись о выкладке на всё задание —
+     последнего выложенного игрока (заявка 13652/56496, 05.12.2026: у №81 в черновик попала страница №12).
+     Чужую запись не берём: вместо неё черновик этого заказа, его машина пишет в заказ отдельно для каждого игрока. */
+  const status = (id) => api("GET", { action: "status", id: String(id) }).then((s) => {
+    const P = s?.published;
+    if (P && P.site_id != null && String(P.site_id) !== String(id)) {
+      const D = window.STORE?.over(id).draft;
+      s.published = D?.url && D.url !== P.url ? { ...D, site_id: String(id) } : null;
+    }
+    return s;
+  });
   const stop = (id) => api("POST", null, { action: "stop", id: String(id) });
   const ping = () => api("GET", { action: "ping" }).then((r) => !!r.key);
   const live = (id) => api("GET", { action: "live", id: String(id) });

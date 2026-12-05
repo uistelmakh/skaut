@@ -610,6 +610,13 @@
       return toast("Цифры и ролик обновлены");
     }
     if (act === "send") {
+      // заказ клиента (с расчётом на видеокарте): отправляем только результат расчёта. Текст ниже собран из цифр
+      // карточки и ссылки на пример — он для демо-заказов (заявка 13652/56496, 05.12.2026: кнопка дала бы клиенту пример)
+      const ov = S.over(o.id);
+      if (ov.gpu || ov.draft || ov.result) {
+        if ((ov.draft || ov.result)?.url) return sendGroup(o);
+        return toast("Результата расчёта ещё нет: запусти расчёт и дождись, пока он выложится на страницу заказа");
+      }
       const left = o.shifts.filter((x) => x.st === "doubt").length;
       const t = totals(o), base = window.SHARE_URL || location.href.split("#")[0];
       const link = base + "#/result?own", local = /^(localhost|127\.|\[::1\])/.test(location.hostname) && !window.SHARE_URL;
