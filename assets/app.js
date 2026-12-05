@@ -865,7 +865,7 @@
     document.title = `${B.name}: вход для оператора`;
     view.className = "";
     view.innerHTML = `<div class="wrap gate"><form class="gate-card" id="gate-form" novalidate>
-      <svg class="logo-mark gate-mark" viewBox="0 0 104 40" aria-hidden="true"><rect class="lm-line" x="0" y="19" width="104" height="2.5"/><rect class="lm-line" x="34" y="12" width="2.5" height="16"/><rect class="lm-line" x="69" y="12" width="2.5" height="16"/><path class="lm-stint" d="M44 6 H70 L63 34 H37 Z"/></svg>
+      <svg class="logo-mark gate-mark" viewBox="0 0 100 100" aria-hidden="true"><path class="lm-back" d="M10 72 A40 13 0 0 1 40 59.42"/><path class="lm-back" d="M60 59.42 A40 13 0 0 1 90 72"/><circle class="lm-dot" cx="50" cy="31" r="14"/><path class="lm-ring" pathLength="100" d="M10 72 A40 13 0 0 0 90 72"/></svg>
       <h1 class="d3">Вход для оператора</h1>
       <label for="gate-pin">Код</label>
       <input class="input gate-pin" id="gate-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" enterkeyhint="go" aria-describedby="gate-err">
@@ -884,7 +884,7 @@
 
   /* подгрузка по требованию: админка и демо-заказы нужны только своим экранам */
   const lazy = {};
-  const ASSET_V = "20261130f";                    // та же версия, что ?v= в index.html
+  const ASSET_V = "20261205a";                    // та же версия, что ?v= в index.html
   function need(src) {
     return lazy[src] ||= new Promise((done) => {
       const url = src + "?v=" + ASSET_V;      // версия: после выкладки браузер не берёт старую админку из кэша

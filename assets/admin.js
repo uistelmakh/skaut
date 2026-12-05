@@ -126,7 +126,7 @@
   function chrome(inner, crumb) {
     return `<div class="adm">
       <header class="adm-top">
-        <a class="adm-logo" href="#/admin"><svg viewBox="0 0 104 40" aria-hidden="true"><g fill="currentColor" opacity=".45"><rect x="0" y="19" width="104" height="2.5"/><rect x="34" y="12" width="2.5" height="16"/><rect x="69" y="12" width="2.5" height="16"/></g><path d="M44 6 H70 L63 34 H37 Z" fill="#3B6BFF"/></svg><b>${esc(B.name)}</b><span>оператор</span></a>
+        <a class="adm-logo" href="#/admin"><svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="#B8FF2C" stroke-linecap="round"><path d="M10 72 A40 13 0 0 1 40 59.42" stroke-width="4" opacity=".45"/><path d="M60 59.42 A40 13 0 0 1 90 72" stroke-width="4" opacity=".45"/><path d="M10 72 A40 13 0 0 0 90 72" stroke-width="10"/></g><circle cx="50" cy="31" r="14" fill="currentColor"/></svg><b>${esc(B.name)}</b><span>оператор</span></a>
         ${crumb || ""}
         ${S.cloud ? "" : `<span class="adm-demo">демо-данные</span>`}
         <label class="adm-search">${icon.search}<input id="a-q" placeholder="Заказ, клиент, лига" value="${esc(ctx.q)}" autocomplete="off">${kbd("/")}</label>

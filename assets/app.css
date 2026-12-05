@@ -130,17 +130,17 @@ main { display: block; min-height: 80vh; outline: none; }
 /* ---------- шапка: знак, часы-табло по центру, синяя кнопка ---------- */
 .top { position: sticky; top: 0; z-index: 30; background: rgba(238, 243, 247, .88); backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid var(--hair); }
 .top-in { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
-.logo { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); white-space: nowrap; }
-.logo-mark { width: 46px; height: 18px; flex: none; }   /* v2: линия периода с засечками трёх периодов + смена */
-.lm-line { fill: var(--ink); fill-opacity: .35; }
-.lm-stint { fill: var(--blue); }
+.logo { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); white-space: nowrap; }
+/* знак «Обводка» (V32): точка-игрок + кольцо под коньками; задняя дуга тонкая с разрывом. Построение — docs/design/logo */
+.logo-mark { width: 34px; height: 34px; flex: none; overflow: visible; }
+.lm-dot { fill: currentColor; }
+.lm-ring, .lm-back { fill: none; stroke: var(--blue); stroke-linecap: round; }
+.lm-ring { stroke-width: 10; stroke-dasharray: 100; animation: lm-draw .6s cubic-bezier(.2, .7, .2, 1) .15s both; }
+.lm-back { stroke-width: 4; opacity: .45; }
+@keyframes lm-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 .logo-word { font: 800 19px/1 var(--head); letter-spacing: -.02em; }
-/* точка над «i» — синяя плашка-смена (знак и слово говорят одно); буква без точки — U+0131 */
-.lw-i { position: relative; display: inline-block; }
-.lw-i b { position: absolute; left: 50%; top: -.06em; width: .36em; height: .2em; margin-left: -.2em; background: var(--blue); clip-path: polygon(28% 0, 100% 0, 72% 100%, 0 100%); }
-.logo--light .lw-i b { background: #3B6BFF; }
 .logo--light { color: #fff; }
-.logo--light .lm-line { fill: #fff; fill-opacity: .45; }
+.logo--light .lm-ring, .logo--light .lm-back { stroke: #B8FF2C; }   /* на тёмном кольцо неоновое, как обводка в роликах */
 .top-nav { display: none; }
 .top-cta { margin-left: auto; }
 /* часы-табло: тёмная плашка, подпись периода и янтарные цифры. Ширина постоянная — не прыгает при смене подписи */
@@ -643,7 +643,7 @@ body[data-route="order"] .dock { display: none; }
 .gate-card h1 { margin-bottom: 8px; }
 .gate-card label { font-size: 15px; font-weight: 700; }
 .gate-card .link { justify-self: center; margin-top: 4px; }
-.gate-mark { width: 78px; height: 30px; }
+.gate-mark { width: 56px; height: 56px; }
 .input { width: 100%; height: 56px; padding: 0 16px; border: 1.5px solid var(--line-2); border-radius: 12px; background: #fff; color: var(--ink); font: 400 17px var(--text); outline: none; transition: border-color .15s, box-shadow .15s; }
 .input:focus { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(29, 78, 216, .18); }
 .input.bad { border-color: var(--bad); }
@@ -688,7 +688,7 @@ body[data-route="order"] .dock { display: none; }
   :root { --gut: 32px; --dock-h: 0px; }
   .dock { display: none; }
   .toast { bottom: 32px; }
-  .logo-mark { width: 52px; height: 20px; }
+  .logo-mark { width: 38px; height: 38px; }
   .logo-word { font-size: 20px; }
 
   .d3 { font-size: 24px; }
